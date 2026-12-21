@@ -1,0 +1,18 @@
+Glass for Herdr
+
+mods/glass-topbar, mods/glass-spaces, mods/glass-agents and mods/glass-pane are
+modified copies of coordinator-topbar, coordinator-spaces, coordinator-agents and
+coordinator-pane from https://github.com/petekp/coordinator (herdr/ folder,
+commit f9dd58f), Copyright (c) 2026 Pete Petrash, MIT License
+(licenses/coordinator-LICENSE.txt). Those are themselves clones of Herdr's shipped
+workspace-chrome, spaces, agents and pane mods.
+
+Changes:
+- Renamed coordinator-* to glass-* so they never replace an installed Coordinator.
+- glass-topbar: the daily GitHub update check and its popup are removed; it draws
+  minimize, maximize and close in the top row while the tab bar is hidden.
+- glass-spaces: each space's top-level agents show as sub-rows under the space
+  (new space-agents.js; tab-names.js and waiting.js copied from glass-agents).
+
+mods/glass/fonts: Plus Jakarta Sans, Copyright 2020 The Plus Jakarta Sans Project
+Authors, SIL Open Font License 1.1 (mods/glass/fonts/OFL.txt).
