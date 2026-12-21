@@ -11,7 +11,7 @@ Its sidebar, agents list and pane headers are modified copies of [Coordinator](h
 Ask your agent:
 
 ```
-Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/fauzangifari/glass-herdr
+Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/fauzangifari/herdr-glass
 ```
 
 Or by hand:
