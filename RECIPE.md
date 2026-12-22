@@ -1,6 +1,6 @@
 # Glass
 
-A frosted-glass Herdr App layout: the desktop shows through a blurred, dark, translucent window. The sidebar and bars are a denser smoked glass, the panes are clear cards with thin white edges and a blue focus ring, and the UI is set in Plus Jakarta Sans. In the sidebar each space lists its own agents right under it, and a second Agents list groups them by space. Built on the Coordinator layout's panels (petekp/coordinator, MIT), renamed `glass-*`.
+A frosted-glass Herdr App layout: the desktop shows through a blurred, dark, translucent window. The sidebar and bars are a denser smoked glass, the panes are clear cards with thin white edges and a blue focus ring, and the UI is set in Plus Jakarta Sans. In the sidebar each space lists its own agents right under it, and a second Agents list groups them by space. For mobile work, a Devices list shows every Android device adb sees, on this computer or another Herdr machine, and the chosen device's screen sits right of the terminals. Built on the Coordinator layout's panels (petekp/coordinator, MIT), renamed `glass-*`.
 
 ![Glass](preview.png)
 
@@ -12,10 +12,12 @@ Left to right, top to bottom. Opacities are what the window really paints (measu
   - Top row, 46px (`glass-topbar`): no logo or name, just search and the sidebar toggle at the right. Dragging it moves the window. While the tab bar is hidden (a pinned agent's tab) and the system draws no window buttons (Windows, Linux), it draws minimize, maximize and close after a thin divider.
   - Spaces (`glass-spaces`), weight 1, min 31px: grouped by machine ("This computer" first). Each space is a letter tile and name, its git branch when it has one; under it, one 28px sub-row per top-level agent (program icon, tab or agent name, status). 3px between a space and its agents and between agents, 6px below each group. The focused agent's row is on `raised`. A click on an agent focuses its pane.
   - Agents (`glass-agents`, props `tabBarBlock: "tabs"`), weight 1, min 90px: all agents grouped by space, sub-agents indented under their coordinator, with a sort menu and a new-agent button in the heading.
+  - Devices (`adb-devices`), weight 0.5, min 60px: a "Devices" heading with the count and a ↻ refresh. When more than one machine has adb, rows group under "This computer" and each machine's name ("unreachable" when it can't be asked). A 30px row per device: 7px dot (`done` ready, `blocked` unauthorized, `dim` otherwise), model (or serial) over "serial · emulator/usb/wi-fi/state" in 10.5px `dim`, then Screen, Logcat and Shell text buttons when it is ready. Background `chrome`.
   - Footer, 69px (`workspace-chrome` with `footer: true`): Settings and Add machine.
 - **Tab bar**, 42px (`tabs`), drags the window. On Windows and Linux it draws the window buttons. `glass-agents` hides it while the shown tab holds a pinned agent.
 - **Work area**, padding 8, gap 8, about 65% opaque:
   - The shown tab's panes as cards: transparent fill, radius 10, 1px `border` (`#ffffff1a`), 1px `accent` focus ring, gap 8, framed even when alone, a 30px header on top (`glass-pane`: program icon, name, a filled machine tag, folder, status; split, zoom and close buttons).
+  - The screen panel (`adb-screen`), 380px (min 240, max 800), right of the panes: a card with radius 10, 1px `border`, `canvas` fill. A 30px header: device name (and machine), Live ↗, ❚❚ (pause) and ✕ (hide). The device's screen fills the middle with 8px padding, fitted whole. A 34px footer: ◀ Back, ● Home, ■ Apps.
   - A right panel, 368px (min 280, max 900), hidden until opened: a stack of Files (`files`) and Changes (`changes`).
 - **Status bar**, 28px (`workspace-status`).
 
@@ -40,15 +42,21 @@ Palette: base theme `graphite` (dark), with these overrides in the layout's `col
 - Files and Changes in the tab bar toggle the right panel.
 - Pane headers show which machine a terminal runs on once Herdr knows another machine. Name and color them in `settings.json` under `layouts.glass.machines`, keyed by host name: `{ "Example-Host": { "name": "Studio", "color": "ansi5" } }`.
 
+- Devices refreshes every 4s (skipped while the window is hidden) by running `adb devices -l` on this computer and on every machine `machines()` lists, through `exec(..., {on})`. adb is found on PATH, else in the usual SDK folder (`~/AppData/Local/Android/Sdk`, `~/Library/Android/sdk`, `~/Android/Sdk`, `$ANDROID_HOME`, `$ANDROID_SDK_ROOT`). Ready devices are published as shared `adb.devices` ({key, adb, serial, model}; key "" is this computer).
+- Screen sets shared `adb.screen` and shows the `screen` block; the panel otherwise shows the first ready device. Logcat and Shell open a tab running `adb -s <serial> logcat|shell` in a space on the device's machine (the shown one, else the first, else a new "adb" space there).
+- The screen panel runs two staggered capture loops (`adb exec-out screencap -p`, through `hc exec --on` for another machine), each about a second a frame, while it is shown, unpaused and the window visible. The current screen size (`dumpsys window displays`, `cur=WxH`) is read every 5s, so rotation follows. A click under 12 device px and 450ms is `input tap`; longer is `input swipe` with the drag's duration; the wheel is gathered for 120ms and sent as one swipe from the middle.
+- Live ↗ pauses the panel and opens a tab on this computer running `live.ps1` (Windows) or `live.sh`: scrcpy with `--always-on-top --no-audio`, its window on the right edge of the screen at nearly full height. For a device on another machine it first opens `ssh -N -L 5038:localhost:5037 -R 27183:localhost:27183 <machine>` and points scrcpy at it with `ADB_SERVER_SOCKET=tcp:localhost:5038`; closing the scrcpy window ends the tunnel.
+
 ## Built from
 
-- `layouts/glass.json`: root `row` → `sidebar` column (`brand`, `sidebar-lists` column [`spaces`, `agents`], `sidebar-footer`) and `work` column (`tabs`, `work-body` row [`main` tab block, `panel` column with a `panel-body` stack [`files`, `changes`]], `status`). Root fields: `title`, `preview`, `theme: "graphite"`, `ui_font: "Plus Jakarta Sans"`, `window_blur: true`, `terminal_opacity: 0`, `colors`, `background: "canvas"`, `divider`, `terminal_padding`, `titlebar: "none"`, `traffic_lights`.
+- `layouts/glass.json`: root `row` → `sidebar` column (`brand`, `sidebar-lists` column [`spaces`, `agents`, `devices`], `sidebar-footer`) and `work` column (`tabs`, `work-body` row [`main` tab block, `screen` block, `panel` column with a `panel-body` stack [`files`, `changes`]], `status`). Root fields: `title`, `preview`, `theme: "graphite"`, `ui_font: "Plus Jakarta Sans"`, `window_blur: true`, `terminal_opacity: 0`, `colors`, `background: "canvas"`, `divider`, `terminal_padding`, `titlebar: "none"`, `traffic_lights`.
 - `layouts/glass.svg`: the picture Settings shows.
 - `keys.json`: `"layout:glass": { "ctrl-shift-j": "mod.open:glass-agents" }`. Merge into the person's own.
 - `mods/glass/`: draws nothing; its `fonts/` folder carries Plus Jakarta Sans (Regular, Medium, SemiBold, Bold, Italic; SIL OFL 1.1), which Herdr loads at start.
 - `mods/glass-topbar`, `glass-spaces`, `glass-agents`, `glass-pane`: modified copies of petekp/coordinator's `coordinator-*` mods (MIT, see `NOTICE`). `glass-spaces/space-agents.js` draws the agents under each space; its `tab-names.js` and `waiting.js` are copies of `glass-agents`' so names and statuses match the Agents list.
+- `mods/adb-devices`: the Devices list. `mods/adb-screen`: the screen panel, with `capture.cmd` (Windows: runs the capture with its output in `<frame>.part`, then moves it into place), `live.ps1` and `live.sh`.
 - Shipped by Herdr: `workspace-chrome`, `tabs`, `files`, `changes`, `workspace-status`, `picker`, and icons from `workspace-chrome`, `tabs` and `pane`.
-- Programs the mods run: `hc` (`glass-spaces`: `machine ls`, space and worktree commands; `glass-agents`: `label` to keep agent colors and order), `git` (`glass-spaces`: branch and ahead/behind per space), `scutil` / `hostname` (`glass-pane`: the host name for the machine tag). Nothing reaches the network.
+- Programs the mods run: `hc` (`glass-spaces`: `machine ls`, space and worktree commands; `glass-agents`: `label` to keep agent colors and order), `git` (`glass-spaces`: branch and ahead/behind per space), `scutil` / `hostname` (`glass-pane`: the host name for the machine tag), `adb` (`adb-devices`, `adb-screen`; directly or through `hc exec --on <machine>`), `cmd` (Windows frame saving and clean-up), `powershell` or `sh` with `scrcpy` and `ssh` (Live). No internet services: commands for another machine travel over herdr-core's own connection to it, and Live opens one ssh tunnel.
 
 ## Watch out
 
@@ -61,10 +69,18 @@ Palette: base theme `graphite` (dark), with these overrides in the layout's `col
 - `cmd-k` from upstream is a Mac key; Win+K belongs to Windows, hence `ctrl-shift-j`.
 - The `fleet.role` / `coordinator.*` terminal labels keep Coordinator's names, so Coordinator scripts still group their sub-agents here.
 
+- Screen frames go to `~/.config/herdr-app/data/adb-screen/`, never into a mod folder: any file written inside a mod's folder makes Herdr reload that mod, and every reload started another set of capture loops.
+- Herdr keeps a picture per path and doesn't read a changed file again, so every frame gets a new name (`<copy id>-<slot>-<n>.png`; the last 4 per slot are kept). The previous frame is drawn under the new one while it loads; without that the panel flickers.
+- Windows won't replace a file another process is reading, hence `.part` files and new names rather than overwriting.
+- A copy's `close()` stops its capture loops; a copy started at load clears old frames.
+- Expect about one frame a second: the phone itself takes 1–1.5s to encode a full-size PNG. Live (scrcpy) is the smooth view.
+- scrcpy's own adb must speak the same protocol as the other machine's adb server (both "1.0.41"), or it may restart that server through the tunnel.
+
 ## Done when
 
-- `herdr-app check` passes for `glass`, `glass-topbar`, `glass-spaces`, `glass-agents` and `glass-pane`, and `herdr-app status` shows no errors after `layout.switch {"name":"glass"}`.
+- `herdr-app check` passes for `glass`, `glass-topbar`, `glass-spaces`, `glass-agents`, `glass-pane`, `adb-devices` and `adb-screen`, and `herdr-app status` shows no errors after `layout.switch {"name":"glass"}`.
 - After a restart, the sidebar and tab labels render in Plus Jakarta Sans.
 - The desktop shows through the window, blurred; the sidebar is visibly denser than the work area.
 - Each space with agents lists them right under it; clicking one focuses its pane.
 - `ctrl-shift-j` opens the agent jumper.
+- With a phone or emulator connected, Devices lists it with a green dot, the screen panel shows its screen and follows taps within a couple of seconds, and Live opens a smooth scrcpy window.
