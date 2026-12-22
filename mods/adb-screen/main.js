@@ -3,7 +3,11 @@
 // The device can be on another machine: the picture comes through herdr-core (`hc exec --on`),
 // so an emulator on the lab box shows on the laptop. Click to tap, drag to swipe, scroll to scroll.
 //
-// Frames are `adb exec-out screencap -p`, about one a second per slot; two slots run staggered.
+// Frames: with Python on this computer, `frame.py` takes the raw screen, shrinks it to the
+// panel's size and saves a JPEG, made on the device's machine so only ~40 KB crosses the network,
+// and skips a frame when nothing changed. Without Python, the phone's own PNG (`screencap -p`).
+// Two slots run staggered while the screen changes; when it sits still for a few seconds, one
+// slot looks about once a second, and a tap or key wakes it at once.
 
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -14,6 +18,8 @@ const SLOTS = 2; // captures in flight at once
 const NAMES = 4; // frames kept on disk per slot
 const SIZE_MS = 5000; // how often to re-read the screen size (rotation)
 const TAP_SLOP = 12; // device px a press may move and still be a tap
+const IDLE_AFTER = 4000; // ms without change or input before slowing down
+const IDLE_GAP = 1000; // ms between looks while idle
 
 const on = (key) => (key ? key : null);
 const pick = (list, want) =>
@@ -46,6 +52,10 @@ export default class AdbScreen extends View {
     this.iid = Math.random().toString(36).slice(2, 8); // this copy's file prefix
     this.wheel = 0;
     this.wheelBusy = false;
+    this.py = undefined; // python on this computer: its command, null for none, undefined not looked
+    this.changedAt = Date.now();
+    this.inputAt = 0;
+    this.panelWidth = 380;
     if (checking()) return;
     this.clearShots();
     for (let slot = 0; slot < SLOTS; slot++) {
@@ -61,8 +71,8 @@ export default class AdbScreen extends View {
     const windows = window()?.platform === "windows";
     const dir = `${appHome()}/data/adb-screen`;
     const done = windows
-      ? exec("cmd", ["/d", "/c", "del", "/q", `${dir.replace(/\//g, "\\")}\\*.png*`], { timeout: 5000 })
-      : exec("sh", ["-c", 'rm -f "$1"/*.png*', "sh", dir], { timeout: 5000 });
+      ? exec("cmd", ["/d", "/c", "del", "/q", `${dir.replace(/\//g, "\\")}\\*`], { timeout: 5000 })
+      : exec("sh", ["-c", 'rm -f "$1"/*', "sh", dir], { timeout: 5000 });
     done.catch(() => {});
   }
 
@@ -72,6 +82,26 @@ export default class AdbScreen extends View {
     (windows
       ? exec("cmd", ["/d", "/c", "del", "/q", path.replace(/\//g, "\\")], { timeout: 5000 })
       : exec("rm", ["-f", path], { timeout: 5000 })).catch(() => {});
+  }
+
+  async findPython() {
+    for (const cmd of ["python3", "python", "py"]) {
+      try {
+        const r = await exec(cmd, ["-c", "import sys; print(sys.version_info[0])"], { timeout: 8000 });
+        if (r.code === 0 && r.stdout.trim() === "3") return cmd;
+      } catch {}
+    }
+    return null;
+  }
+
+  idle() {
+    return Date.now() - Math.max(this.changedAt, this.inputAt) > IDLE_AFTER;
+  }
+
+  // Sleeps up to ms, waking early when input arrives.
+  async nap(cx, ms) {
+    const start = Date.now();
+    while (!this.closed && Date.now() - start < ms && this.inputAt < start) await cx.sleep(100);
   }
 
   active() {
@@ -90,6 +120,8 @@ export default class AdbScreen extends View {
   }
 
   async loop(cx, slot) {
+    if (this.py === undefined && slot === 0) this.py = await this.findPython();
+    while (this.py === undefined && !this.closed) await cx.sleep(200);
     while (!this.closed) {
       const device = this.current();
       if (!device || !this.active()) {
@@ -104,20 +136,35 @@ export default class AdbScreen extends View {
         this.prev = null;
         cx.notify();
       }
-      if (Date.now() - this.sizeAt > SIZE_MS) {
+      // While idle, one slot is enough.
+      if (slot > 0 && this.idle()) {
+        await this.nap(cx, IDLE_GAP);
+        continue;
+      }
+      if (!this.py && Date.now() - this.sizeAt > SIZE_MS) {
         this.sizeAt = Date.now();
         this.readSize(device).then((size) => { if (size) { this.size = size; cx.notify(); } });
       }
       // Every frame gets a new file name: Herdr keeps a picture per path and doesn't look at
       // the file again, and Windows won't replace a picture while it is being read.
       const seq = (this.seq[slot] = (this.seq[slot] ?? 0) + 1);
-      const name = `${this.iid}-${slot}-${seq}.png`;
-      const ok = await this.capture(device, name);
-      if (ok) {
+      const ext = this.py ? "jpg" : "png";
+      const name = `${this.iid}-${slot}-${seq}.${ext}`;
+      const asked = Date.now();
+      const r = await this.capture(device, name, !this.frame);
+      if (r.size && (r.size.w !== this.size?.w || r.size.h !== this.size?.h)) this.size = r.size;
+      if (r.same) {
+        this.fails = 0;
+        if (this.idle()) await this.nap(cx, IDLE_GAP);
+        continue;
+      }
+      if (r.ok) {
+        // A frame asked for before the last input may predate it; it still counts as change.
+        this.changedAt = Math.max(this.changedAt, asked);
         this.prev = this.frame; // stays drawn under the new one while it loads: no flicker
         this.frame = `data/adb-screen/${name}`;
         this.fails = 0;
-        if (seq > NAMES) this.remove(`${this.iid}-${slot}-${seq - NAMES}.png`);
+        if (seq > NAMES) this.remove(`${this.iid}-${slot}-${seq - NAMES}.${ext}`);
         this.version++;
         this.error = null;
       } else if (++this.fails > NAMES * SLOTS) {
@@ -140,21 +187,32 @@ export default class AdbScreen extends View {
     }
   }
 
-  async capture(d, name) {
+  // → {ok: new frame written, same: unchanged since the last one, size: {w, h} when known}
+  async capture(d, name, force) {
     const windows = window()?.platform === "windows";
     const sep = windows ? "\\" : "/";
-    const dir = [appHome(), "data", "adb-screen"].join(sep);
-    const out = `${dir}${sep}${name}`;
-    const grab = d.key
-      ? ["hc", "exec", "--on", d.key, d.adb, "-s", d.serial, "exec-out", "screencap", "-p"]
-      : [d.adb, "-s", d.serial, "exec-out", "screencap", "-p"];
+    const home = windows ? appHome().replace(/\//g, "\\") : appHome();
+    const out = [home, "data", "adb-screen", name].join(sep);
     try {
+      if (this.py) {
+        const width = Math.max(360, Math.min(1080, Math.round((this.panelWidth * 1.5) / 10) * 10));
+        const args = [[home, "mods", "adb-screen", "frame.py"].join(sep), out, d.adb, d.serial,
+          "--width", String(width), "--quality", "75"];
+        if (d.key) args.push("--on", d.key);
+        if (force) args.push("--force");
+        const r = await exec(this.py, args, { timeout: 25000 });
+        const m = r.stdout.match(/(\d+)x(\d+)/);
+        return { ok: r.code === 0, same: r.code === 3, size: m ? { w: Number(m[1]), h: Number(m[2]) } : null };
+      }
+      const grab = d.key
+        ? ["hc", "exec", "--on", d.key, d.adb, "-s", d.serial, "exec-out", "screencap", "-p"]
+        : [d.adb, "-s", d.serial, "exec-out", "screencap", "-p"];
       const r = windows
-        ? await exec("cmd", ["/d", "/c", `${appHome()}\\mods\\adb-screen\\capture.cmd`.replace(/\//g, "\\"), out.replace(/\//g, "\\"), ...grab], { timeout: 20000 })
+        ? await exec("cmd", ["/d", "/c", [home, "mods", "adb-screen", "capture.cmd"].join(sep), out, ...grab], { timeout: 20000 })
         : await exec("sh", ["-c", 'out=$1; shift; mkdir -p "$(dirname "$out")" && "$@" > "$out.part" && [ -s "$out.part" ] && mv "$out.part" "$out"', "sh", out, ...grab], { timeout: 20000 });
-      return r.code === 0;
+      return { ok: r.code === 0, same: false, size: null };
     } catch {
-      return false;
+      return { ok: false, same: false, size: null };
     }
   }
 
@@ -183,7 +241,9 @@ export default class AdbScreen extends View {
     const d = this.device;
     if (!d) return;
     cx.spawn(async () => {
+      this.inputAt = Date.now();
       try { await exec(d.adb, ["-s", d.serial, "shell", "input", ...args.map(String)], { on: on(d.key), timeout: 10000 }); } catch {}
+      this.inputAt = Date.now(); // look again now that the device has it
     });
   }
 
@@ -265,7 +325,7 @@ export default class AdbScreen extends View {
       : div().size_full().flex().items_center().justify_center().text_size(12).text_color(t.dim)
           .child(!d ? "No device ready. Plug one in or start an emulator." : this.paused ? "Paused" : "Waiting for the first picture…");
 
-    return v_flex().size_full().rounded(10).overflow_hidden().border_1().border_color(t.border).bg(t.canvas)
+    return v_flex().size_full().on_size_change((size) => { this.panelWidth = size.width; }).rounded(10).overflow_hidden().border_1().border_color(t.border).bg(t.canvas)
       .child(h_flex().h(30).px(6).gap(2).items_center().border_b_1().border_color(t.border)
         .child(div().id("device").flex_1().min_w(0).px(4).text_size(12).text_color(t.muted).truncate()
           .when(list.length > 1, (el) => el.hover((s) => s.text_color(t.foreground)).on_click(next))

@@ -20,4 +20,4 @@ until (echo > /dev/tcp/127.0.0.1/5038) 2>/dev/null || nc -z 127.0.0.1 5038 2>/de
   sleep 0.3
 done
 echo "Live view of $title on $machine. Close its window to stop."
-ADB_SERVER_SOCKET=tcp:localhost:5038 scrcpy "$@" --max-size 1280 --video-bit-rate 4M
+ADB_SERVER_SOCKET=tcp:localhost:5038 scrcpy "$@" --max-size 1024 --video-bit-rate 2M --max-fps 30

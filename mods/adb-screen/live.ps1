@@ -72,7 +72,7 @@ try {
   }
   Write-Host "Live view of $Title on $Machine. Close its window to stop."
   $env:ADB_SERVER_SOCKET = "tcp:localhost:5038"
-  & $scrcpy @sargs --max-size 1280 --video-bit-rate 4M
+  & $scrcpy @sargs --max-size 1024 --video-bit-rate 2M --max-fps 30
   exit $LASTEXITCODE
 } finally {
   if (-not $ssh.HasExited) { Stop-Process -Id $ssh.Id -Force -ErrorAction SilentlyContinue }
