@@ -67,20 +67,6 @@
               }
             },
             {
-              "id": "agents",
-              "type": "block",
-              "size": {
-                "weight": 1
-              },
-              "min": 90,
-              "content": {
-                "mod": "glass-agents",
-                "props": {
-                  "tabBarBlock": "tabs"
-                }
-              }
-            },
-            {
               "id": "devices",
               "type": "block",
               "size": {
