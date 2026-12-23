@@ -31,7 +31,7 @@ For the Android parts you need `adb` (Android SDK platform-tools; found on PATH 
 
 ## Android devices
 
-- **Devices** (sidebar, under Agents): every device `adb devices` sees, grouped by machine when more than one has adb. A green dot is ready, amber means allow USB debugging on the phone. Per device: **Screen** shows it in the screen panel, **Logcat** and **Shell** open a tab running there, on the device's machine.
+- **Devices** (sidebar, under Agents, drawn like the Agents list): every device `adb devices` sees, under a header per machine when more than one has adb. A green dot is ready, amber means allow USB debugging on the phone. Click a device to show it in the screen panel; hover it for **Logcat** and **Shell**, which open a tab running there, on the device's machine.
 - **Screen panel** (right of the terminals, 380px, resizable): the device's screen (`adb exec-out screencap`). With Python on this computer (Pillow optional), each frame is shrunk to the panel's size and saved as a ~40 KB JPEG on the device's machine, and unchanged frames are skipped: one to two frames a second even over a slow link, near nothing sent while the screen sits still. Without Python it falls back to the phone's full PNG. Click to tap, drag to swipe, scroll to scroll; Back, Home and Apps along the bottom. Click the device name to switch devices, ❚❚ pauses, ✕ hides it (Screen shows it again).
 - **Live ↗**: a smooth scrcpy window on the right of the screen, always on top. For a device on another machine it first opens `ssh -L 5038:localhost:5037 -R 27183:localhost:27183 <machine>`; if ssh asks you to log in, the tab shows where.
 
